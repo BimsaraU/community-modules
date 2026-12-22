@@ -1,9 +1,9 @@
-module github.com/openchoreo/community-modules/finops-opencost
+module github.com/openriti-platform/ecosystem-modules/finops-opencost
 
 go 1.27.3
 
 require (
-	github.com/getkin/kin-openapi v0.153.0
+	github.com/getkin/kin-openapi v0.154.0
 	github.com/google/uuid v1.6.0
 	github.com/oapi-codegen/runtime v1.8.0
 )
