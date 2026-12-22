@@ -220,6 +220,8 @@ Every `helm upgrade` below keeps your existing values (for example `--reuse-valu
 
 2. **Move every data plane to `v0.5.6`.** Follow the guide's "Flow A". Run its `bootstrap` phase **before** upgrading, while `v1alpha1` is still served.
 
+   **Pause creation of new `v1alpha1` claims before bootstrapping.** Before running the bootstrap phase, pause new agent-component deployments and any automation or other process that can create `v1alpha1` `SandboxClaim` resources on the affected data-plane cluster. Keep this pause in place through Step 4, until the new component types are installed and all existing agent components have been redeployed in every environment. This prevents claims created after the bootstrap scan from referencing shadow pools that the scan did not create. On a split topology, maintain the pause while each data plane is migrated and until the control-plane release has been upgraded and the affected components have been redeployed.
+
    On a split topology, complete this sequence independently on **every data-plane cluster** before upgrading the control-plane release. For each data-plane-only Helm release, set `componentTypes.enabled=false` and keep `rbac.create=true`.
 
    First, select the data-plane cluster:
@@ -261,10 +263,19 @@ Every `helm upgrade` below keeps your existing values (for example `--reuse-valu
 
 4. **Deploy every agent component again, in every environment.** A component with `autoDeploy` gets a new release in its first environment on its own. Deploy the others, and promote each release to the rest of its environments. On a split topology, keep every data plane on `v0.5.6` until all its agent components have been redeployed with the new component types.
 
-5. **Check that no claim still uses a bootstrap pool.** Run this against every data plane. It must print nothing:
+5. **Check that no claim still uses a bootstrap pool.** Run this against every data plane. The claim listing must succeed, and the check must find no pool names beginning with `shadow-pool-`, before proceeding:
 
    ```bash
-   kubectl --context <data-plane-ctx> get sandboxclaims -A -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,POOL:.spec.warmPoolRef.name --no-headers | grep shadow-pool-
+   pool_names=$(kubectl --context <data-plane-ctx> get sandboxclaims -A \
+     -o jsonpath='{range .items[*]}{.spec.warmPoolRef.name}{"\n"}{end}') || {
+     echo "Failed to list SandboxClaims; refusing to proceed." >&2
+     exit 1
+   }
+
+   if printf '%s\n' "$pool_names" | grep '^shadow-pool-'; then
+     echo "Claims still reference a bootstrap shadow pool; refusing to proceed." >&2
+     exit 1
+   fi
    ```
 
 6. **Move every data plane to `v1.0.14`.** Follow the [v1.0.14 migration guide](https://github.com/kubernetes-sigs/agent-sandbox/blob/v1.0.14/docs/api-migration-guide.md). On each data plane, while `v0.5.6` is still running, rewrite the `v1alpha1` owner references, check that every installed CRD's `storedVersions` is only `v1beta1`, and replace the CRDs with `kubectl replace`. Then upgrade this chart with `upstream.version=v1.0.14`.
