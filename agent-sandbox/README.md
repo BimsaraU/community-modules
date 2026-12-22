@@ -243,10 +243,25 @@ Every `helm upgrade` below keeps your existing values (for example `--reuse-valu
    **Wait for the controller and conversion webhook to become ready before running the migration phase:**
 
    ```bash
-   kubectl rollout status deploy/agent-sandbox-controller -n agent-sandbox-system
+   kubectl rollout status deploy/agent-sandbox-controller \
+     -n agent-sandbox-system --timeout=5m
 
-   until kubectl get sandboxwarmpools.extensions.agents.x-k8s.io -A >/dev/null 2>&1; do
-     echo "Waiting for the conversion webhook to be responsive..."
+   deadline=$((SECONDS + 120))
+   while true; do
+     webhook_endpoints=$(kubectl get endpoints agent-sandbox-webhook-service \
+       -n agent-sandbox-system \
+       -o jsonpath='{.subsets[*].addresses[*].ip}') || exit 1
+
+     if [ -n "$webhook_endpoints" ]; then
+       break
+     fi
+
+     if (( SECONDS >= deadline )); then
+       echo "Timed out waiting for ready webhook endpoints." >&2
+       exit 1
+     fi
+
+     echo "Waiting for ready conversion-webhook endpoints..."
      sleep 2
    done
    ```
